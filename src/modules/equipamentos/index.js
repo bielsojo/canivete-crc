@@ -108,15 +108,37 @@ function loadFile(file){
   };
   reader.readAsArrayBuffer(file);
 }
-// Só administrador: a Edge Function sgo-equipamentos entra no SGO e devolve a exportação de equipamentos.
+// Só administrador: a Edge Function sgo-equipamentos entra no SGO e exporta os equipamentos.
+// A exportação pode passar de 150 s, então a função responde na hora e baixa em segundo plano:
+// o andamento fica em sgo_tarefa e o arquivo no bucket privado "sgo".
+const SGO_ESPERA_MS = 8 * 60000;
 async function loadSgo(){
-  progress(true, 'Baixando do SGO', 'Entrando no SGO e exportando os equipamentos…', 10);
+  progress(true, 'Baixando do SGO', 'Entrando no SGO e exportando os equipamentos…', 5);
   let blob;
   try {
-    blob = await callFn('sgo-equipamentos', {});
-    if (!(blob instanceof Blob)) throw new Error('resposta inesperada do servidor.');
+    const r = await callFn('sgo-equipamentos', {});
+    blob = r instanceof Blob ? r : await esperarSgo();   // Blob: versão antiga da função, que devolvia o arquivo direto
   } catch(e){ progress(false); console.error(e); toast('Não foi possível baixar do SGO: ' + e.message, 'err'); return; }
   loadFile(new File([blob], `SGO_equipamentos_${new Date().toISOString().slice(0, 10)}.xls`));
+}
+async function esperarSgo(){
+  const t0 = Date.now();
+  for (;;){
+    const {data: t, error} = await sb.from('sgo_tarefa').select('status,erro,arquivo,iniciado_em').eq('id', 1).maybeSingle();
+    if (error) throw error;
+    if (t && t.status === 'erro') throw new Error(t.erro || 'erro desconhecido.');
+    if (t && t.status === 'pronto' && t.iniciado_em && t.arquivo){
+      progress(true, 'Baixando do SGO', 'Exportação pronta, baixando o arquivo…', 90);
+      const {data, error: e2} = await sb.storage.from('sgo').download(t.arquivo);
+      if (e2) throw e2;
+      return data;
+    }
+    const passou = Date.now() - t0;
+    if (passou > SGO_ESPERA_MS) throw new Error('o SGO não terminou a exportação a tempo. Tente de novo mais tarde.');
+    const min = Math.floor(passou / 60000), seg = Math.floor(passou / 1000) % 60;
+    progress(true, 'Baixando do SGO', `O SGO está gerando a exportação (costuma levar alguns minutos)… ${min}:${String(seg).padStart(2, '0')}`, 5 + Math.round(passou / SGO_ESPERA_MS * 80));
+    await new Promise(res => setTimeout(res, 5000));
+  }
 }
 async function publish(rows, filename){
   const lote = crypto.randomUUID();
