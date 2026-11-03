@@ -109,20 +109,32 @@ function loadFile(file){
   reader.readAsArrayBuffer(file);
 }
 // Só administrador: a Edge Function sgo-equipamentos entra no SGO e exporta os equipamentos.
-// A exportação pode passar de 150 s, então a função responde na hora e baixa em segundo plano:
-// o andamento fica em sgo_tarefa e o arquivo no bucket privado "sgo".
+// A exportação pode passar de 150 s, então a função mantém a resposta aberta (stream) enquanto baixa:
+// o resultado fica em sgo_tarefa e o arquivo no bucket privado "sgo".
 const SGO_ESPERA_MS = 8 * 60000;
+function sgoAndamento(t0){
+  const passou = Date.now() - t0, min = Math.floor(passou / 60000), seg = Math.floor(passou / 1000) % 60;
+  progress(true, 'Baixando do SGO', `O SGO está gerando a exportação (costuma levar alguns minutos)… ${min}:${String(seg).padStart(2, '0')}`, 5 + Math.min(80, Math.round(passou / SGO_ESPERA_MS * 80)));
+  return passou;
+}
 async function loadSgo(){
   progress(true, 'Baixando do SGO', 'Entrando no SGO e exportando os equipamentos…', 5);
+  const t0 = Date.now();
   let blob;
   try {
     const r = await callFn('sgo-equipamentos', {});
-    blob = r instanceof Blob ? r : await esperarSgo();   // Blob: versão antiga da função, que devolvia o arquivo direto
+    if (r instanceof Blob) blob = r;   // versão antiga da função, que devolvia o arquivo direto
+    else {
+      if (r instanceof Response && r.body){   // stream: um batimento a cada 10 s até o download terminar
+        const rd = r.body.getReader();
+        try { while (!(await rd.read()).done) sgoAndamento(t0); } catch(e){ console.error(e); }
+      }
+      blob = await esperarSgo(t0);
+    }
   } catch(e){ progress(false); console.error(e); toast('Não foi possível baixar do SGO: ' + e.message, 'err'); return; }
   loadFile(new File([blob], `SGO_equipamentos_${new Date().toISOString().slice(0, 10)}.xls`));
 }
-async function esperarSgo(){
-  const t0 = Date.now();
+async function esperarSgo(t0 = Date.now()){
   for (;;){
     const {data: t, error} = await sb.from('sgo_tarefa').select('status,erro,arquivo,iniciado_em').eq('id', 1).maybeSingle();
     if (error) throw error;
@@ -133,10 +145,7 @@ async function esperarSgo(){
       if (e2) throw e2;
       return data;
     }
-    const passou = Date.now() - t0;
-    if (passou > SGO_ESPERA_MS) throw new Error('o SGO não terminou a exportação a tempo. Tente de novo mais tarde.');
-    const min = Math.floor(passou / 60000), seg = Math.floor(passou / 1000) % 60;
-    progress(true, 'Baixando do SGO', `O SGO está gerando a exportação (costuma levar alguns minutos)… ${min}:${String(seg).padStart(2, '0')}`, 5 + Math.round(passou / SGO_ESPERA_MS * 80));
+    if (sgoAndamento(t0) > SGO_ESPERA_MS) throw new Error('o SGO não terminou a exportação a tempo. Tente de novo mais tarde.');
     await new Promise(res => setTimeout(res, 5000));
   }
 }
