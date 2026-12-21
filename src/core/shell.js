@@ -4,6 +4,7 @@ import { sb, CONFIGURADO } from './supabase.js';
 import { $, $$, ic, esc, norm, toast, busy, errMsg, closeModal } from './ui.js';
 import { isDark, toggleTheme } from './theme.js';
 import { carregarPendencias, cobrarPendencia, zerarPendencias } from './pendencias.js';
+import { precisaCodigo, nivelSessao, renderCodigoLogin, abrirSeguranca } from './mfa.js';
 import { NAV, BLOCOS, getModule, podeVer, setOcultos } from '../modules/registry.js';
 
 export const PERFIL = {admin:'Administrador', operador:'CRC', consulta:'Consulta', logistica:'Logística'};
@@ -32,7 +33,7 @@ export async function boot(){
   try {
     const {data:{session}} = await sb.auth.getSession();
     if (!session){ renderLogin(); return; }
-    await enter();
+    await entrar();
   } catch(e){ renderLogin('Não foi possível conectar: ' + errMsg(e)); }
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && APP.me){ teardown(); renderLogin('Sua sessão terminou. Entre novamente.'); } });
 }
@@ -68,8 +69,18 @@ async function doLogin(ev){
   await busy($('#lb'), async () => {
     const {error} = await sb.auth.signInWithPassword({email:em, password:p});
     if (error){ loginErr(/confirm/i.test(error.message) ? 'Este e-mail ainda não foi confirmado.' : /fetch/i.test(error.message) ? errMsg(error) : 'E-mail ou senha incorretos.'); return; }
-    try { await enter(); } catch(err){ renderLogin('Erro ao carregar: ' + errMsg(err)); }
+    try { await entrar(); } catch(err){ renderLogin('Erro ao carregar: ' + errMsg(err)); }
   });
+}
+// Depois da senha: quem cadastrou autenticador precisa do código (sessão aal2); quem não cadastrou entra direto.
+async function entrar(){
+  if (await precisaCodigo()){
+    closeAll();
+    renderCodigoLogin({logos:logos(''), onSair:logout,
+      onOk: async () => { try { await enter(); } catch(err){ renderLogin('Erro ao carregar: ' + errMsg(err)); } }});
+    return;
+  }
+  await enter();
 }
 async function enter(){
   $('#root').innerHTML = `<div class="boot"><div class="muted" style="display:flex;gap:10px;align-items:center"><span class="btn ghost busy" style="height:auto;padding:0"></span>Abrindo o canivete…</div></div>`;
@@ -149,7 +160,8 @@ function renderShell(){
       <nav id="nav"></nav>
       <div class="me">
         <div class="avatar" title="${esc(me.nome)}">${esc((me.nome[0]||'?').toUpperCase())}</div>
-        <div class="who"><div class="trunc">${esc(me.nome)}</div><div class="muted small">${esc(PERFIL[me.perfil] || me.perfil)}</div></div>
+        <div class="who"><div class="trunc">${esc(me.nome)}</div><div class="muted small">${esc(PERFIL[me.perfil] || me.perfil)} · <span id="aalTag" title="Nível da sessão: aal1 = só senha, aal2 = senha + código">…</span></div></div>
+        <button class="ibtn" id="mfaBtn" title="Verificação em duas etapas">${ic('shield')}</button>
         <button class="ibtn keep" id="themeBtn" title="Alternar tema"></button>
         <button class="ibtn" id="outBtn" title="Sair">${ic('out')}</button>
       </div>
@@ -167,6 +179,8 @@ function renderShell(){
     </div>
   </div>`;
   $('#themeBtn').onclick = () => { toggleTheme(); paintTheme(); };
+  $('#mfaBtn').onclick = () => abrirSeguranca(paintNivel);
+  paintNivel();
   // Senha usada sem ativação: só sai depois de justificar ou ativar.
   $('#outBtn').onclick = async () => { if (await cobrarPendencia({recarregar:true, force:true})) return; logout(); };
   $('#menuBtn').onclick = toggleSide;
@@ -177,6 +191,10 @@ function renderShell(){
   };
   paintTheme();
   renderNav();
+}
+async function paintNivel(){
+  const t = $('#aalTag'); if (!t) return;
+  try { const n = await nivelSessao(); t.textContent = n.atual; t.style.color = n.atual === 'aal2' ? 'var(--ok)' : ''; } catch(e){ t.textContent = '?'; }
 }
 function paintTheme(){ const b = $('#themeBtn'); if (b) b.innerHTML = ic(isDark() ? 'sun' : 'moon'); }
 function renderNav(){
