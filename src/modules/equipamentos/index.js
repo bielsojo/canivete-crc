@@ -2,7 +2,7 @@
    A base é única e compartilhada (Supabase): todos com acesso consultam; só administrador
    publica uma planilha nova (XLSX/XLS/CSV). Duplo clique numa célula copia o valor. */
 import * as XLSX from 'xlsx';
-import { sb, rpc, fetchAll, callFn } from '../../core/supabase.js';
+import { sb, rpc, fetchAll } from '../../core/supabase.js';
 import { dbStore } from '../../core/db.js';
 import { $, $$, ic, esc, nf, norm, plural, relTime, errMsg, toast, copy, ask, busy, progress, pageHead, emptyBox, pagerNums, dropzone } from '../../core/ui.js';
 
@@ -108,47 +108,6 @@ function loadFile(file){
   };
   reader.readAsArrayBuffer(file);
 }
-// Só administrador: a Edge Function sgo-equipamentos entra no SGO e exporta os equipamentos.
-// A exportação pode passar de 150 s, então a função mantém a resposta aberta (stream) enquanto baixa:
-// o resultado fica em sgo_tarefa e o arquivo no bucket privado "sgo".
-const SGO_ESPERA_MS = 8 * 60000;
-function sgoAndamento(t0){
-  const passou = Date.now() - t0, min = Math.floor(passou / 60000), seg = Math.floor(passou / 1000) % 60;
-  progress(true, 'Baixando do SGO', `O SGO está gerando a exportação (costuma levar alguns minutos)… ${min}:${String(seg).padStart(2, '0')}`, 5 + Math.min(80, Math.round(passou / SGO_ESPERA_MS * 80)));
-  return passou;
-}
-async function loadSgo(){
-  progress(true, 'Baixando do SGO', 'Entrando no SGO e exportando os equipamentos…', 5);
-  const t0 = Date.now();
-  let blob;
-  try {
-    const r = await callFn('sgo-equipamentos', {});
-    if (r instanceof Blob) blob = r;   // versão antiga da função, que devolvia o arquivo direto
-    else {
-      if (r instanceof Response && r.body){   // stream: um batimento a cada 10 s até o download terminar
-        const rd = r.body.getReader();
-        try { while (!(await rd.read()).done) sgoAndamento(t0); } catch(e){ console.error(e); }
-      }
-      blob = await esperarSgo(t0);
-    }
-  } catch(e){ progress(false); console.error(e); toast('Não foi possível baixar do SGO: ' + e.message, 'err'); return; }
-  loadFile(new File([blob], `SGO_equipamentos_${new Date().toISOString().slice(0, 10)}.xls`));
-}
-async function esperarSgo(t0 = Date.now()){
-  for (;;){
-    const {data: t, error} = await sb.from('sgo_tarefa').select('status,erro,arquivo,iniciado_em').eq('id', 1).maybeSingle();
-    if (error) throw error;
-    if (t && t.status === 'erro') throw new Error(t.erro || 'erro desconhecido.');
-    if (t && t.status === 'pronto' && t.iniciado_em && t.arquivo){
-      progress(true, 'Baixando do SGO', 'Exportação pronta, baixando o arquivo…', 90);
-      const {data, error: e2} = await sb.storage.from('sgo').download(t.arquivo);
-      if (e2) throw e2;
-      return data;
-    }
-    if (sgoAndamento(t0) > SGO_ESPERA_MS) throw new Error('o SGO não terminou a exportação a tempo. Tente de novo mais tarde.');
-    await new Promise(res => setTimeout(res, 5000));
-  }
-}
 async function publish(rows, filename){
   const lote = crypto.randomUUID();
   try {
@@ -190,10 +149,9 @@ function draw(){
   if (!E.loaded){
     el.innerHTML = pageHead('Equipamentos', 'Busque e filtre o inventário de ativos.') + (isAdmin() ? `
       <button class="drop big" id="edrop">${ic('sheet')}<b>Solte aqui a planilha de equipamentos ou clique para escolher</b><span class="small">.xlsx, .xls ou .csv · colunas Cliente, Localidade, Modelo, Serial, Status… A base fica disponível para todos os usuários do canivete.</span></button>
-      <input type="file" id="efile" accept=".xls,.xlsx,.csv" hidden>
-      <div style="margin-top:12px"><button class="btn primary" id="esgo">${ic('refresh','sm')} Baixar do SGO</button></div>`
+      <input type="file" id="efile" accept=".xls,.xlsx,.csv" hidden>`
       : `<div class="card">${emptyBox('box', 'Nenhuma base de equipamentos publicada', 'Um administrador precisa carregar a planilha de equipamentos.')}</div>`);
-    if (isAdmin()){ dropzone($('#edrop'), $('#efile'), f => loadFile(f[0])); $('#esgo').onclick = loadSgo; }
+    if (isAdmin()){ dropzone($('#edrop'), $('#efile'), f => loadFile(f[0])); }
     return;
   }
   const b = E.base, quando = b.atualizado_em ? `${new Date(b.atualizado_em).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'})} (${relTime(b.atualizado_em)})` : '';
@@ -201,7 +159,7 @@ function draw(){
   el.innerHTML = pageHead('Equipamentos', isAdmin()
       ? `${nf(E.raw.length)} ${E.raw.length === 1 ? 'equipamento' : 'equipamentos'} · base <b>${esc(b.arquivo)}</b>, atualizada em ${quando}${b.atualizado_por_nome ? ` por ${esc(b.atualizado_por_nome)}` : ''}`
       : (quando ? `Atualizada em ${quando}` : ''),
-    (isAdmin() ? `<button class="btn primary" id="esgo" title="Baixa a exportação do SGO e substitui a base para todos os usuários">${ic('refresh','sm')} Atualizar do SGO</button><button class="btn" id="eup" title="Substitui a base para todos os usuários por uma planilha do computador">${ic('up','sm')} Enviar planilha</button>` : '') +
+    (isAdmin() ? `<button class="btn primary" id="eup" title="Substitui a base para todos os usuários por uma planilha do computador">${ic('up','sm')} Enviar planilha</button>` : '') +
     `<button class="btn" id="eexp">${ic('dl','sm')} Exportar XLSX</button>`) + `
 
     <input type="file" id="efile" accept=".xls,.xlsx,.csv" hidden>
@@ -219,7 +177,6 @@ function draw(){
       <div id="epg"></div>
     </div>`;
   if (isAdmin()){
-    $('#esgo').onclick = loadSgo;
     $('#eup').onclick = () => $('#efile').click();
     $('#efile').onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; };
   }
