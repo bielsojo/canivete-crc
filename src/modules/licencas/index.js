@@ -4,7 +4,7 @@
 import { sb, rpc, fetchAll, callFn } from '../../core/supabase.js';
 import { PERFIL } from '../../core/shell.js';
 import { pendHooks, marcarPendencia, limparPendencia, cobrarPendencia } from '../../core/pendencias.js';
-import { senhaLiberada, erroMfa } from '../../core/mfa.js';
+import { senhaLiberada } from '../../core/mfa.js';
 import { $, ic, esc, todayIso, norm, plural, nf, timeHM, relTime, errMsg, toast, copy, busy, modal, closeModal, confirmBox, pageHead, emptyBox } from '../../core/ui.js';
 
 let ctx = null;
@@ -332,6 +332,7 @@ function vContas(){
   $('#view').innerHTML = pageHead('Contas', 'Cada conta de e-mail comporta até 5 máquinas. Clique em uma conta para ver a senha e as vagas.',
     `<button class="btn" onclick="LIC.verificarSerial()">${ic('search')} Verificar serial</button> ` +
     (isAdmin() ? `<button class="btn" onclick="LIC.perfisLote()">${ic('users')} Visibilidade em lote</button> ` : '') +
+    (isAdmin() ? `<button class="btn hidden" id="migBtn" onclick="LIC.migrarSenhas(this)">${ic('lock')} Migrar senhas</button> ` : '') +
     (isAdmin() ? `<button class="btn" onclick="LIC.newAccountForm()">${ic('plus')} Nova conta</button>` : '')) + `
   <div class="toolbar">
     <div class="searchbox">${ic('search','sm')}<input class="input" type="search" id="cq" placeholder="Buscar e-mail, cliente, hostname ou serial" value="${esc(CV.q)}" oninput="LIC.CV.q=this.value;LIC.vContasBody()"></div>
@@ -340,6 +341,7 @@ function vContas(){
     <div class="chips"><button class="chip ${CV.mode==='grade'?'on':''}" title="Grade" onclick="LIC.setMode('grade')">${ic('grid','sm')}</button><button class="chip ${CV.mode==='lista'?'on':''}" title="Lista" onclick="LIC.setMode('lista')">${ic('list','sm')}</button></div>
   </div><div id="cmaq"></div><div id="cbody"></div>`;
   vContasBody();
+  if (isAdmin()) verMigrar();
 }
 /* Busca por serial ou hostname em todas as contas (RPC buscar_maquina, 19_alertas_serial.sql),
    inclusive as que o perfil não vê: mostra a quais contas a máquina está vinculada. */
@@ -478,7 +480,7 @@ function newAccountForm(){
   if (!isAdmin()) return;
   const next = Math.max(0, ...S.accounts.map(a => num(a.email))) + 1;
   const dom = S.accounts[0] ? domain(S.accounts[0].email) : '@lowcost.com.br';
-  const m = modal({title:'Nova conta de licença', sub:'A conta é criada com 5 vagas livres. A senha fica criptografada no cofre do Supabase.', icon:'mail', body:`
+  const m = modal({title:'Nova conta de licença', sub:'A conta é criada com 5 vagas livres. A senha fica cifrada (AES-256) e só o servidor consegue abrir.', icon:'mail', body:`
     <div class="form">
       <div class="field"><label>E-mail da conta</label><input class="input mono" id="ne" value="lowcost${next}${esc(dom)}"></div>
       <div class="field"><label>Senha da conta Microsoft</label><div class="pw"><input class="input mono" type="password" id="np" autocomplete="new-password">
@@ -492,7 +494,7 @@ function newAccountForm(){
     if (S.accounts.some(a => a.email.toLowerCase() === em)) return er('Essa conta já existe.');
     if (!pw) return er('Informe a senha da conta.');
     try {
-      const id = await rpc('criar_conta', {p_email:em, p_senha:pw});
+      const {id} = await callFn('senha', {acao:'criar', email:em, senha:pw});
       await loadData(); closeModal(); toast('Conta criada'); renderView(); openAccount(id);
     } catch(err){ er(errMsg(err)); }
   });
@@ -650,11 +652,32 @@ function closeDrawer(){
   S.drawer = null;
   ['#drawer','#dscrim'].forEach(s => { const e = $(s); if (e) e.remove(); });
 }
-// Senha das contas exige verificação em duas etapas (sessão aal2); o banco confere de novo em obter_senha.
+// Senha das contas: cada mostrar/copiar pede um código novo do autenticador; a Edge Function "senha"
+// confere login, perfil, conta visível e o código, decifra e registra no histórico.
 async function pedirSenha(id){
   if (!(await senhaLiberada())) return null;
-  try { return await rpc('obter_senha', {p_conta:id}); }
-  catch(e){ toast(erroMfa(e) ? 'A senha exige a verificação em duas etapas. Saia e entre de novo com o código do autenticador.' : errMsg(e), 'err'); return null; }
+  try { return (await callFn('senha', {acao:'ver', conta:id})).senha; }
+  catch(e){ toast(errMsg(e), 'err'); return null; }
+}
+// Administrador: senhas que ainda estão só no cofre antigo (Vault) passam para a cifra da função.
+async function verMigrar(){
+  const b = $('#migBtn'); if (!b) return;
+  let n = 0; try { n = await rpc('senhas_a_migrar', {}); } catch(e){ n = 0; }
+  b.classList.toggle('hidden', !(n > 0));
+  if (n > 0) b.innerHTML = `${ic('lock')} Migrar ${plural(n, 'senha', 'senhas')}`;
+}
+async function migrarSenhas(btn){
+  const ok = await confirmBox({title:'Migrar senhas para a cifra?', icon:'lock', ok:'Migrar',
+    text:'As senhas guardadas no cofre antigo (Vault) são cifradas pela função do servidor e conferidas uma a uma. Nenhuma senha aparece na tela.'});
+  if (!ok) return;
+  await busy(ok, async () => {
+    try {
+      const r = await callFn('senha', {acao:'migrar'});
+      closeModal();
+      toast(r.falhas && r.falhas.length ? `${plural(r.migradas, 'senha migrada', 'senhas migradas')}; falha nas contas ${r.falhas.join(', ')}` : `${plural(r.migradas, 'senha migrada e conferida', 'senhas migradas e conferidas')}`, r.falhas && r.falhas.length ? 'err' : undefined);
+    } catch(e){ closeModal(); toast(errMsg(e), 'err'); }
+    verMigrar();
+  });
 }
 async function fetchPw(){
   return pedirSenha(S.drawer);
@@ -682,7 +705,7 @@ function changePwForm(id){
     const p = $('#cp1').value;
     const er = t => { const x = $('#cperr'); x.classList.remove('hidden'); x.innerHTML = ic('alert') + `<span>${esc(t)}</span>`; };
     if (!p) return er('Informe a nova senha.');
-    try { await rpc('definir_senha_conta', {p_conta:id, p_senha:p}); closeModal(); PW = {on:false, txt:null, timer:null}; drawAccount(); toast('Senha atualizada'); }
+    try { await callFn('senha', {acao:'salvar', conta:id, senha:p}); closeModal(); PW = {on:false, txt:null, timer:null}; drawAccount(); toast('Senha atualizada'); }
     catch(err){ er(errMsg(err)); }
   });
   setTimeout(() => $('#cp1').focus(), 50);
@@ -1272,4 +1295,4 @@ export default {
   }
 };
 
-Object.assign(LIC, {alertaSerialLido,vAlertas,decidirSol,solVista,resetarConta,verificarSerial,PL,perfisConta,perfisLote,perfisLoteLista,perfisLoteTodas,perfisLoteUm,alertaLido,leaveDrawer,pwGuard,ACOES,CV,HV,MS,MV,NA,PAGE,PW,QV,RV,SEL,TRUST,cellsHtml,changePwForm,checkSerial,closeDrawer,cpKey,cpPick,cpRender,cpToggle,cnt,computeDerived,confirmBulk,confirmPlan,confirmRelease,contasFilter,copyPw,dateTag,drawAccount,drawPlan,drawSelbar,dtBR,excluirConta,exportCsv,fetchPw,goCli,hPage,kpi,loadData,loadHist,loadMs,loadRecent,mPage,mSort,makePlan,maqList,msHtml,newAccountForm,openAccount,pager,planPw,planPwCopy,qPage,rPage,recList,reload,reservarVaga,saveSlot,selOne,selPage,serialCliente,serialOwner,setMode,slotCard,slotForm,slotRef,statusBadges,tirarReserva,togglePw,vAtivar,vContas,vContasBody,vHistorico,vMaqBody,vMaquinas,vPainel,vQualBody,vQualidade,vRecBody,vReciclar, S, $, ic, copy, busy, closeModal, go, reload, toast});
+Object.assign(LIC, {alertaSerialLido,vAlertas,decidirSol,solVista,resetarConta,verificarSerial,PL,perfisConta,perfisLote,perfisLoteLista,perfisLoteTodas,perfisLoteUm,alertaLido,leaveDrawer,pwGuard,ACOES,CV,HV,MS,MV,NA,PAGE,PW,QV,RV,SEL,TRUST,cellsHtml,changePwForm,checkSerial,closeDrawer,cpKey,cpPick,cpRender,cpToggle,cnt,computeDerived,confirmBulk,confirmPlan,confirmRelease,contasFilter,copyPw,dateTag,drawAccount,drawPlan,drawSelbar,dtBR,excluirConta,exportCsv,fetchPw,goCli,hPage,kpi,loadData,loadHist,loadMs,loadRecent,mPage,mSort,makePlan,maqList,msHtml,newAccountForm,migrarSenhas,openAccount,pager,planPw,planPwCopy,qPage,rPage,recList,reload,reservarVaga,saveSlot,selOne,selPage,serialCliente,serialOwner,setMode,slotCard,slotForm,slotRef,statusBadges,tirarReserva,togglePw,vAtivar,vContas,vContasBody,vHistorico,vMaqBody,vMaquinas,vPainel,vQualBody,vQualidade,vRecBody,vReciclar, S, $, ic, copy, busy, closeModal, go, reload, toast});

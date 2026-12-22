@@ -1,7 +1,7 @@
 /* Verificação em duas etapas (MFA TOTP do Supabase Auth): código de 6 dígitos de um app autenticador
    (Google Authenticator, Microsoft Authenticator, Authy…). Para entrar é opcional: quem não cadastrou
    continua entrando só com a senha. Quem cadastrou precisa do código depois da senha (sessão aal2).
-   Para ver a senha das contas de licença é obrigatório (obter_senha exige aal2 no banco). */
+   Para ver a senha das contas de licença é obrigatório (a Edge Function "senha" exige aal2 e código novo). */
 import { sb } from './supabase.js';
 import { $, ic, esc, toast, busy, errMsg, modal, closeModal, confirmBox } from './ui.js';
 
@@ -71,9 +71,9 @@ export function renderCodigoLogin({logos, onOk, onSair}){
   });
 }
 
-/* ---------- senha das contas: exige sessão aal2 (o banco, em obter_senha, confere de novo) ---------- */
+/* ---------- senha das contas: exige sessão aal2 (a Edge Function "senha" confere de novo) ---------- */
 const avisarNivel = () => window.dispatchEvent(new Event('canivete:aal'));
-export const erroMfa = e => /MFA_OBRIGATORIO/.test((e && e.message) || '');
+export const erroMfa = e => !!e && (e.codigo === 'MFA_OBRIGATORIO' || /MFA_OBRIGATORIO/.test(e.message || ''));
 // true = código confirmado agora, pode pedir a senha (cada visualização/cópia pede um código novo, como no login).
 // Sem autenticador: explica e abre o cadastro.
 export async function senhaLiberada(){

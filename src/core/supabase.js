@@ -20,8 +20,10 @@ export async function callFn(name, body){
   if (error){
     let m = error.message;
     try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch(e){}
+    let codigo;
+    try { const j = await error.context.clone().json(); codigo = j && j.codigo; } catch(e){}
     if (/Failed to send|fetch/i.test(m)) m = 'Não foi possível falar com o servidor. Tente de novo.';
-    throw new Error(m);
+    throw Object.assign(new Error(m), {codigo});
   }
   return data;
 }
