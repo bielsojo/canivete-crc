@@ -14,8 +14,8 @@
   .app.collapsed .brand-logo .mark{display:grid}
   .app.collapsed .nav{justify-content:center;padding:0}
   .app.collapsed .nav-sep{display:block}
-  .app.collapsed .me{align-items:center;padding:10px 0 2px}
-  .app.collapsed .me-mfa,.app.collapsed .me-acts .grow{display:none}
+  .app.collapsed .me,.app.collapsed .me-acts{flex-direction:column;padding:10px 0 2px}
+  .app.collapsed .me-acts{padding:0}
 }
 .content.full{max-width:none;padding:0;flex:1;display:flex;flex-direction:column}
 .top .crumb{white-space:nowrap}

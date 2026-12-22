@@ -164,8 +164,7 @@ function renderShell(){
           <div class="who"><div class="trunc" title="${esc(me.nome)}">${esc(me.nome)}</div><div class="muted small trunc">${esc(PERFIL[me.perfil] || me.perfil)}</div></div>
         </div>
         <div class="me-acts">
-          <button class="me-mfa" id="mfaBtn" title="Verificação em duas etapas · nível da sessão: aal1 = só senha, aal2 = senha + código">${ic('shield','sm')}<span id="aalTag">…</span></button>
-          <span class="grow"></span>
+          <button class="ibtn me-mfa" id="mfaBtn" title="Verificação em duas etapas">${ic('shield')}<i class="aal-dot" id="aalTag"></i></button>
           <button class="ibtn keep" id="themeBtn" title="Alternar tema"></button>
           <button class="ibtn" id="outBtn" title="Sair">${ic('out')}</button>
         </div>
@@ -201,8 +200,9 @@ function renderShell(){
 async function paintNivel(){
   const t = $('#aalTag'); if (!t) return;
   let n = null; try { n = (await nivelSessao()).atual; } catch(e){}
-  t.textContent = n || '?';
-  $('#mfaBtn')?.classList.toggle('ok', n === 'aal2');
+  const b = $('#mfaBtn'); if (!b) return;
+  b.classList.toggle('ok', n === 'aal2');
+  b.title = 'Verificação em duas etapas · sessão ' + (n === 'aal2' ? 'aal2 (senha + código)' : n === 'aal1' ? 'aal1 (só senha)' : 'desconhecida');
 }
 function paintTheme(){ const b = $('#themeBtn'); if (b) b.innerHTML = ic(isDark() ? 'sun' : 'moon'); }
 function renderNav(){
