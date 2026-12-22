@@ -1,6 +1,7 @@
 /* Verificação em duas etapas (MFA TOTP do Supabase Auth): código de 6 dígitos de um app autenticador
-   (Google Authenticator, Microsoft Authenticator, Authy…). Opcional nesta etapa: quem não cadastrou
-   continua entrando só com a senha. Quem cadastrou precisa do código depois da senha (sessão aal2). */
+   (Google Authenticator, Microsoft Authenticator, Authy…). Para entrar é opcional: quem não cadastrou
+   continua entrando só com a senha. Quem cadastrou precisa do código depois da senha (sessão aal2).
+   Para ver a senha das contas de licença é obrigatório (obter_senha exige aal2 no banco). */
 import { sb } from './supabase.js';
 import { $, ic, esc, toast, busy, errMsg, modal, closeModal, confirmBox } from './ui.js';
 
@@ -70,10 +71,51 @@ export function renderCodigoLogin({logos, onOk, onSair}){
   });
 }
 
+/* ---------- senha das contas: exige sessão aal2 (o banco, em obter_senha, confere de novo) ---------- */
+const avisarNivel = () => window.dispatchEvent(new Event('canivete:aal'));
+export async function sessaoAal2(){ try { return (await nivelSessao()).atual === 'aal2'; } catch(e){ return false; } }
+export const erroMfa = e => /MFA_OBRIGATORIO/.test((e && e.message) || '');
+// true = pode pedir a senha. Sem autenticador: explica e abre o cadastro. Com autenticador e sessão aal1: pede o código.
+export async function senhaLiberada(){
+  let n; try { n = await nivelSessao(); } catch(e){ toast(mfaErro(e), 'err'); return false; }
+  if (n.atual === 'aal2') return true;
+  if (n.proximo !== 'aal2'){
+    const ok = await confirmBox({title:'Verificação em duas etapas obrigatória', icon:'shield', ok:'Cadastrar autenticador',
+      text:'Para ver ou copiar a senha das contas, é obrigatório ativar a verificação em duas etapas (código do celular). Leva um minuto.'});
+    if (ok){ closeModal(); abrirSeguranca(aoMudar); }
+    return false;
+  }
+  return new Promise(resolve => {
+    let feito = false;
+    const m = modal({title:'Confirme com o código', sub:'A senha das contas exige a verificação em duas etapas', icon:'shield', body:`
+      <div class="field"><label for="msc">Código de verificação</label>${campoCodigo('msc')}</div>
+      <div class="alert err hidden" id="mse">${ic('alert')}<span></span></div>`,
+      foot:`<button class="btn" id="msx">Cancelar</button><button class="btn primary" id="msok">${ic('check','sm')} Confirmar</button>`});
+    const inp = $('#msc', m); soDigitos(inp); inp.focus();
+    const er = t => { const e = $('#mse', m); e.classList.remove('hidden'); e.querySelector('span').textContent = t; };
+    const sair = v => { if (feito) return; feito = true; resolve(v); };
+    $('#msx', m).onclick = () => { closeModal(); sair(false); };
+    $('.modal-h [data-close]', m)?.addEventListener('click', () => sair(false));
+    const ok = () => busy($('#msok', m), async () => {
+      const code = inp.value.trim();
+      if (!codigoOk(code)) return er('Digite os 6 números do código.');
+      try {
+        const f = (await fatores()).find(x => x.status === 'verified');
+        if (!f){ closeModal(); return sair(false); }
+        const {error} = await sb.auth.mfa.challengeAndVerify({factorId:f.id, code});
+        if (error){ inp.value = ''; inp.focus(); return er(mfaErro(error)); }
+        avisarNivel(); closeModal(); sair(true);
+      } catch(e){ er(mfaErro(e)); }
+    });
+    $('#msok', m).onclick = ok;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); ok(); } });
+  });
+}
+
 /* ---------- tela "Segurança da conta": cadastrar, listar e remover autenticadores ---------- */
-let aoMudar = () => {};
+let aoMudar = avisarNivel;
 export async function abrirSeguranca(onChange){
-  aoMudar = onChange || (() => {});
+  aoMudar = onChange || avisarNivel;
   const m = modal({title:'Verificação em duas etapas', sub:'Código do celular depois da senha', icon:'shield', body:'<div class="skel" style="height:120px"></div>'});
   await desenharLista(m);
 }
@@ -83,7 +125,7 @@ async function desenharLista(m){
   catch(e){ $('.modal-b', m).innerHTML = `<div class="alert err">${ic('alert')}<span>${esc(mfaErro(e))}</span></div>`; return; }
   const ativos = lista.filter(f => f.status === 'verified');
   $('.modal-b', m).innerHTML = `
-    <p class="small muted" style="margin:0 0 12px">Com um autenticador cadastrado, o canivete pede um código do celular toda vez que você entrar. Por enquanto é opcional.</p>
+    <p class="small muted" style="margin:0 0 12px">Com um autenticador cadastrado, o canivete pede um código do celular toda vez que você entrar. É obrigatório para ver ou copiar a senha das contas de licença.</p>
     <div class="small" style="margin-bottom:12px">Nível desta sessão: <span class="badge ${nivel.atual === 'aal2' ? 'b-ok' : ''}">${nivel.atual}</span> <span class="muted">${nivel.atual === 'aal2' ? 'senha + código' : 'só senha'}</span></div>
     ${ativos.length ? `<div class="mini" style="margin-bottom:12px">${ativos.map(f => `
       <div class="mini-row" style="cursor:default"><span>${ic('shield','sm')} <b>${esc(f.friendly_name || 'Autenticador')}</b> <span class="small muted">desde ${new Date(f.created_at).toLocaleDateString('pt-BR')}</span></span>

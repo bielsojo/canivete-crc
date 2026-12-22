@@ -4,6 +4,7 @@
 import { sb, rpc, fetchAll, callFn } from '../../core/supabase.js';
 import { PERFIL } from '../../core/shell.js';
 import { pendHooks, marcarPendencia, limparPendencia, cobrarPendencia } from '../../core/pendencias.js';
+import { senhaLiberada, sessaoAal2, erroMfa } from '../../core/mfa.js';
 import { $, ic, esc, todayIso, norm, plural, nf, timeHM, relTime, errMsg, toast, copy, busy, modal, closeModal, confirmBox, pageHead, emptyBox } from '../../core/ui.js';
 
 let ctx = null;
@@ -649,9 +650,14 @@ function closeDrawer(){
   S.drawer = null;
   ['#drawer','#dscrim'].forEach(s => { const e = $(s); if (e) e.remove(); });
 }
+// Senha das contas exige verificação em duas etapas (sessão aal2); o banco confere de novo em obter_senha.
+async function pedirSenha(id){
+  if (!(await senhaLiberada())) return null;
+  try { return await rpc('obter_senha', {p_conta:id}); }
+  catch(e){ toast(erroMfa(e) ? 'A senha exige a verificação em duas etapas. Saia e entre de novo com o código do autenticador.' : errMsg(e), 'err'); return null; }
+}
 async function fetchPw(){
-  try { return await rpc('obter_senha', {p_conta:S.drawer}); }
-  catch(e){ toast(errMsg(e), 'err'); return null; }
+  return pedirSenha(S.drawer);
 }
 async function togglePw(btn){
   clearTimeout(PW.timer);
@@ -1007,6 +1013,7 @@ function drawPlan(){
 }
 // Senha da conta direto no plano: carregada ao sugerir as vagas (cada visualização fica no histórico).
 async function loadPlanPws(plan){
+  if (!(await sessaoAal2())) return;   // sem aal2 não carrega sozinha: o botão de mostrar pede a verificação
   const ids = [...new Set(plan.map(p => S.slotById[p.id].a.id))];
   const res = await Promise.all(ids.map(id => rpc('obter_senha', {p_conta:id}).then(t => [id, t], e => { toast(errMsg(e), 'err'); return [id, null]; })));
   if (NA.plan !== plan) return;
@@ -1020,7 +1027,7 @@ async function loadPlanPws(plan){
 async function planPwGet(btn, id){
   NA.pw = NA.pw || {};
   if (NA.pw[id] != null) return NA.pw[id];
-  const t = await busy(btn, async () => { try { return await rpc('obter_senha', {p_conta:id}); } catch(e){ toast(errMsg(e), 'err'); return null; } });
+  const t = await busy(btn, () => pedirSenha(id));
   return t;
 }
 async function planPw(btn, id){

@@ -179,7 +179,8 @@ function renderShell(){
     </div>
   </div>`;
   $('#themeBtn').onclick = () => { toggleTheme(); paintTheme(); };
-  $('#mfaBtn').onclick = () => abrirSeguranca(paintNivel);
+  $('#mfaBtn').onclick = () => abrirSeguranca();
+  window.removeEventListener('canivete:aal', paintNivel); window.addEventListener('canivete:aal', paintNivel);
   paintNivel();
   // Senha usada sem ativação: só sai depois de justificar ou ativar.
   $('#outBtn').onclick = async () => { if (await cobrarPendencia({recarregar:true, force:true})) return; logout(); };
