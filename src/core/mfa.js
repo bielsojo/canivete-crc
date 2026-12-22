@@ -73,13 +73,12 @@ export function renderCodigoLogin({logos, onOk, onSair}){
 
 /* ---------- senha das contas: exige sessão aal2 (o banco, em obter_senha, confere de novo) ---------- */
 const avisarNivel = () => window.dispatchEvent(new Event('canivete:aal'));
-export async function sessaoAal2(){ try { return (await nivelSessao()).atual === 'aal2'; } catch(e){ return false; } }
 export const erroMfa = e => /MFA_OBRIGATORIO/.test((e && e.message) || '');
-// true = pode pedir a senha. Sem autenticador: explica e abre o cadastro. Com autenticador e sessão aal1: pede o código.
+// true = código confirmado agora, pode pedir a senha (cada visualização/cópia pede um código novo, como no login).
+// Sem autenticador: explica e abre o cadastro.
 export async function senhaLiberada(){
-  let n; try { n = await nivelSessao(); } catch(e){ toast(mfaErro(e), 'err'); return false; }
-  if (n.atual === 'aal2') return true;
-  if (n.proximo !== 'aal2'){
+  let ativo; try { ativo = (await fatores()).find(x => x.status === 'verified'); } catch(e){ toast(mfaErro(e), 'err'); return false; }
+  if (!ativo){
     const ok = await confirmBox({title:'Verificação em duas etapas obrigatória', icon:'shield', ok:'Cadastrar autenticador',
       text:'Para ver ou copiar a senha das contas, é obrigatório ativar a verificação em duas etapas (código do celular). Leva um minuto.'});
     if (ok){ closeModal(); abrirSeguranca(aoMudar); }
@@ -87,7 +86,7 @@ export async function senhaLiberada(){
   }
   return new Promise(resolve => {
     let feito = false;
-    const m = modal({title:'Confirme com o código', sub:'A senha das contas exige a verificação em duas etapas', icon:'shield', body:`
+    const m = modal({title:'Confirme com o código', sub:'Cada visualização ou cópia da senha pede um código novo', icon:'shield', body:`
       <div class="field"><label for="msc">Código de verificação</label>${campoCodigo('msc')}</div>
       <div class="alert err hidden" id="mse">${ic('alert')}<span></span></div>`,
       foot:`<button class="btn" id="msx">Cancelar</button><button class="btn primary" id="msok">${ic('check','sm')} Confirmar</button>`});
@@ -100,9 +99,7 @@ export async function senhaLiberada(){
       const code = inp.value.trim();
       if (!codigoOk(code)) return er('Digite os 6 números do código.');
       try {
-        const f = (await fatores()).find(x => x.status === 'verified');
-        if (!f){ closeModal(); return sair(false); }
-        const {error} = await sb.auth.mfa.challengeAndVerify({factorId:f.id, code});
+        const {error} = await sb.auth.mfa.challengeAndVerify({factorId:ativo.id, code});
         if (error){ inp.value = ''; inp.focus(); return er(mfaErro(error)); }
         avisarNivel(); closeModal(); sair(true);
       } catch(e){ er(mfaErro(e)); }

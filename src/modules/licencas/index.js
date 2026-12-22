@@ -4,7 +4,7 @@
 import { sb, rpc, fetchAll, callFn } from '../../core/supabase.js';
 import { PERFIL } from '../../core/shell.js';
 import { pendHooks, marcarPendencia, limparPendencia, cobrarPendencia } from '../../core/pendencias.js';
-import { senhaLiberada, sessaoAal2, erroMfa } from '../../core/mfa.js';
+import { senhaLiberada, erroMfa } from '../../core/mfa.js';
 import { $, ic, esc, todayIso, norm, plural, nf, timeHM, relTime, errMsg, toast, copy, busy, modal, closeModal, confirmBox, pageHead, emptyBox } from '../../core/ui.js';
 
 let ctx = null;
@@ -667,7 +667,8 @@ async function togglePw(btn){
   PW = {on:true, txt:t, timer:setTimeout(() => { if (PW.on && S.drawer){ PW = {on:false, txt:null, timer:null}; drawAccount(); } }, 30000)};
   drawAccount();
 }
-async function copyPw(btn){ const t = PW.on ? PW.txt : await busy(btn, fetchPw); if (t !== null){ markPw(S.drawer); copy(t, 'Senha copiada'); } }
+// Copiar sempre pede um código novo, mesmo com a senha visível.
+async function copyPw(btn){ const t = await busy(btn, fetchPw); if (t !== null){ markPw(S.drawer); copy(t, 'Senha copiada'); } }
 // Alterar a senha guardada: só administrador (o banco confere de novo).
 function changePwForm(id){
   const a = S.byId[id]; if (!a || !isAdmin()) return;
@@ -982,7 +983,6 @@ function makePlan(){
   if (plan[0]) plan[0].serial = NA.serial.trim().toUpperCase();
   NA.plan = plan; NA.pw = {};
   vAtivar();
-  loadPlanPws(plan);
   setTimeout(() => { const p = $('#plan'); if (p) p.scrollIntoView({behavior:'smooth', block:'start'}); const f = $('#ph0'); if (f) f.focus({preventScroll:true}); }, 60);
 }
 function drawPlan(){
@@ -1011,32 +1011,26 @@ function drawPlan(){
       ${canEdit() ? `<button class="btn primary" id="pok" onclick="LIC.confirmPlan(this)">${ic('check','sm')} Confirmar ${plural(P2.length,'ativação','ativações')}</button>` : '<span class="small muted">Seu perfil é somente consulta.</span>'}
     </div></div>`;
 }
-// Senha da conta direto no plano: carregada ao sugerir as vagas (cada visualização fica no histórico).
-async function loadPlanPws(plan){
-  if (!(await sessaoAal2())) return;   // sem aal2 não carrega sozinha: o botão de mostrar pede a verificação
-  const ids = [...new Set(plan.map(p => S.slotById[p.id].a.id))];
-  const res = await Promise.all(ids.map(id => rpc('obter_senha', {p_conta:id}).then(t => [id, t], e => { toast(errMsg(e), 'err'); return [id, null]; })));
-  if (NA.plan !== plan) return;
-  res.forEach(([id, t]) => { if (t !== null){ NA.pw[id] = t; markPw(id); } });
-  if (!$('#plan')) return;
+// Senha da conta direto no plano: cada mostrar/copiar pede um código novo do autenticador;
+// mostrada fica visível por 30 segundos e some sozinha (cada visualização fica no histórico).
+const PLAN_PW_MS = 30000;
+function redrawPlan(){
+  if (!$('#plan') || !NA.plan) return;
   const f = document.activeElement, fid = f && f.id, pos = f && f.selectionStart;
   drawPlan();
   const g = fid && document.getElementById(fid);
   if (g){ g.focus({preventScroll:true}); if (pos != null) g.setSelectionRange(pos, pos); }
 }
-async function planPwGet(btn, id){
-  NA.pw = NA.pw || {};
-  if (NA.pw[id] != null) return NA.pw[id];
-  const t = await busy(btn, () => pedirSenha(id));
-  return t;
-}
+function planPwHide(id){ NA.pw = NA.pw || {}; NA.pwT = NA.pwT || {}; clearTimeout(NA.pwT[id]); delete NA.pwT[id]; delete NA.pw[id]; }
 async function planPw(btn, id){
-  NA.pw = NA.pw || {};
-  if (NA.pw[id] != null){ delete NA.pw[id]; drawPlan(); return; }
-  const t = await planPwGet(btn, id); if (t === null) return;
-  markPw(id); NA.pw[id] = t; drawPlan();
+  NA.pw = NA.pw || {}; NA.pwT = NA.pwT || {};
+  if (NA.pw[id] != null){ planPwHide(id); redrawPlan(); return; }
+  const t = await busy(btn, () => pedirSenha(id)); if (t === null) return;
+  markPw(id); NA.pw[id] = t;
+  NA.pwT[id] = setTimeout(() => { if (NA.pw && NA.pw[id] != null){ planPwHide(id); redrawPlan(); } }, PLAN_PW_MS);
+  redrawPlan();
 }
-async function planPwCopy(btn, id){ const t = await planPwGet(btn, id); if (t !== null){ markPw(id); copy(t, 'Senha copiada'); } }
+async function planPwCopy(btn, id){ const t = await busy(btn, () => pedirSenha(id)); if (t !== null){ markPw(id); copy(t, 'Senha copiada'); } }
 async function confirmPlan(btn){
   const er = t => { const x = $('#pe'); x.classList.remove('hidden'); x.innerHTML = ic('alert') + `<span>${esc(t)}</span>`; };
   const seen = new Set();
@@ -1278,4 +1272,4 @@ export default {
   }
 };
 
-Object.assign(LIC, {alertaSerialLido,vAlertas,decidirSol,solVista,resetarConta,verificarSerial,PL,perfisConta,perfisLote,perfisLoteLista,perfisLoteTodas,perfisLoteUm,alertaLido,leaveDrawer,pwGuard,ACOES,CV,HV,MS,MV,NA,PAGE,PW,QV,RV,SEL,TRUST,cellsHtml,changePwForm,checkSerial,closeDrawer,cpKey,cpPick,cpRender,cpToggle,cnt,computeDerived,confirmBulk,confirmPlan,confirmRelease,contasFilter,copyPw,dateTag,drawAccount,drawPlan,drawSelbar,dtBR,excluirConta,exportCsv,fetchPw,goCli,hPage,kpi,loadData,loadHist,loadMs,loadPlanPws,loadRecent,mPage,mSort,makePlan,maqList,msHtml,newAccountForm,openAccount,pager,planPw,planPwCopy,planPwGet,qPage,rPage,recList,reload,reservarVaga,saveSlot,selOne,selPage,serialCliente,serialOwner,setMode,slotCard,slotForm,slotRef,statusBadges,tirarReserva,togglePw,vAtivar,vContas,vContasBody,vHistorico,vMaqBody,vMaquinas,vPainel,vQualBody,vQualidade,vRecBody,vReciclar, S, $, ic, copy, busy, closeModal, go, reload, toast});
+Object.assign(LIC, {alertaSerialLido,vAlertas,decidirSol,solVista,resetarConta,verificarSerial,PL,perfisConta,perfisLote,perfisLoteLista,perfisLoteTodas,perfisLoteUm,alertaLido,leaveDrawer,pwGuard,ACOES,CV,HV,MS,MV,NA,PAGE,PW,QV,RV,SEL,TRUST,cellsHtml,changePwForm,checkSerial,closeDrawer,cpKey,cpPick,cpRender,cpToggle,cnt,computeDerived,confirmBulk,confirmPlan,confirmRelease,contasFilter,copyPw,dateTag,drawAccount,drawPlan,drawSelbar,dtBR,excluirConta,exportCsv,fetchPw,goCli,hPage,kpi,loadData,loadHist,loadMs,loadRecent,mPage,mSort,makePlan,maqList,msHtml,newAccountForm,openAccount,pager,planPw,planPwCopy,qPage,rPage,recList,reload,reservarVaga,saveSlot,selOne,selPage,serialCliente,serialOwner,setMode,slotCard,slotForm,slotRef,statusBadges,tirarReserva,togglePw,vAtivar,vContas,vContasBody,vHistorico,vMaqBody,vMaquinas,vPainel,vQualBody,vQualidade,vRecBody,vReciclar, S, $, ic, copy, busy, closeModal, go, reload, toast});
