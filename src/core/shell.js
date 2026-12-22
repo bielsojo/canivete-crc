@@ -159,11 +159,16 @@ function renderShell(){
       <div class="brand-logo">${logos('')}<span class="mark" title="Canivete CRC">CC</span><span class="app-name">${ic('tool','sm')} Canivete CRC</span></div>
       <nav id="nav"></nav>
       <div class="me">
-        <div class="avatar" title="${esc(me.nome)}">${esc((me.nome[0]||'?').toUpperCase())}</div>
-        <div class="who"><div class="trunc">${esc(me.nome)}</div><div class="muted small">${esc(PERFIL[me.perfil] || me.perfil)} · <span id="aalTag" title="Nível da sessão: aal1 = só senha, aal2 = senha + código">…</span></div></div>
-        <button class="ibtn" id="mfaBtn" title="Verificação em duas etapas">${ic('shield')}</button>
-        <button class="ibtn keep" id="themeBtn" title="Alternar tema"></button>
-        <button class="ibtn" id="outBtn" title="Sair">${ic('out')}</button>
+        <div class="me-id">
+          <div class="avatar" title="${esc(me.nome)}">${esc((me.nome[0]||'?').toUpperCase())}</div>
+          <div class="who"><div class="trunc" title="${esc(me.nome)}">${esc(me.nome)}</div><div class="muted small trunc">${esc(PERFIL[me.perfil] || me.perfil)}</div></div>
+        </div>
+        <div class="me-acts">
+          <button class="me-mfa" id="mfaBtn" title="Verificação em duas etapas · nível da sessão: aal1 = só senha, aal2 = senha + código">${ic('shield','sm')}<span id="aalTag">…</span></button>
+          <span class="grow"></span>
+          <button class="ibtn keep" id="themeBtn" title="Alternar tema"></button>
+          <button class="ibtn" id="outBtn" title="Sair">${ic('out')}</button>
+        </div>
       </div>
     </aside>
     <div class="main">
@@ -195,7 +200,9 @@ function renderShell(){
 }
 async function paintNivel(){
   const t = $('#aalTag'); if (!t) return;
-  try { const n = await nivelSessao(); t.textContent = n.atual; t.style.color = n.atual === 'aal2' ? 'var(--ok)' : ''; } catch(e){ t.textContent = '?'; }
+  let n = null; try { n = (await nivelSessao()).atual; } catch(e){}
+  t.textContent = n || '?';
+  $('#mfaBtn')?.classList.toggle('ok', n === 'aal2');
 }
 function paintTheme(){ const b = $('#themeBtn'); if (b) b.innerHTML = ic(isDark() ? 'sun' : 'moon'); }
 function renderNav(){

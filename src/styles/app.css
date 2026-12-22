@@ -98,7 +98,13 @@ kbd{font:600 11px/1 Inter,sans-serif;padding:3px 6px;border-radius:5px;border:1p
 .nav .badge{margin-left:auto;height:20px;padding:0 7px;font-size:11px}
 #nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px;scrollbar-width:thin}
 .brand-logo,.me{flex:none}
-.me{display:flex;align-items:center;gap:10px;padding:10px 8px 2px;border-top:1px solid var(--line);margin-top:10px}
+.me{display:flex;flex-direction:column;gap:6px;padding:10px 4px 2px;border-top:1px solid var(--line);margin-top:10px}
+.me-id{display:flex;align-items:center;gap:10px;min-width:0}
+.me-acts{display:flex;align-items:center;gap:2px}
+.me-mfa{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.me-mfa:hover{background:var(--surface-2);color:var(--text)}
+.me-mfa.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+.me-mfa:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--accent-soft);color:var(--accent);flex:none}
 .me .who{min-width:0;flex:1}
 .me .who div:first-child{font-weight:600;font-size:13.5px}
