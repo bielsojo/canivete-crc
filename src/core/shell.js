@@ -4,7 +4,7 @@ import { sb, CONFIGURADO } from './supabase.js';
 import { $, $$, ic, esc, norm, toast, busy, errMsg, closeModal } from './ui.js';
 import { isDark, toggleTheme } from './theme.js';
 import { carregarPendencias, cobrarPendencia, zerarPendencias } from './pendencias.js';
-import { precisaCodigo, nivelSessao, renderCodigoLogin, abrirSeguranca } from './mfa.js';
+import { precisaCodigo, nivelSessao, renderCodigoLogin, abrirSeguranca, sugerirAutenticador } from './mfa.js';
 import { NAV, BLOCOS, getModule, podeVer, setOcultos } from '../modules/registry.js';
 
 export const PERFIL = {admin:'Administrador', operador:'CRC', consulta:'Consulta', logistica:'Logística'};
@@ -69,9 +69,11 @@ async function doLogin(ev){
   await busy($('#lb'), async () => {
     const {error} = await sb.auth.signInWithPassword({email:em, password:p});
     if (error){ loginErr(/confirm/i.test(error.message) ? 'Este e-mail ainda não foi confirmado.' : /fetch/i.test(error.message) ? errMsg(error) : 'E-mail ou senha incorretos.'); return; }
+    sugerirMfa = true;   // login com senha: sugere o autenticador para quem ainda não tem
     try { await entrar(); } catch(err){ renderLogin('Erro ao carregar: ' + errMsg(err)); }
   });
 }
+let sugerirMfa = false;
 // Depois da senha: quem cadastrou autenticador precisa do código (sessão aal2); quem não cadastrou entra direto.
 async function entrar(){
   if (await precisaCodigo()){
@@ -99,6 +101,7 @@ async function enter(){
   await carregarPendencias();
   renderShell();
   route(true);
+  if (sugerirMfa){ sugerirMfa = false; sugerirAutenticador(); }
 }
 // Primeiro acesso (ou senha redefinida pelo admin): só entra depois de criar a própria senha.
 // O banco também bloqueia todos os dados até a troca (meu_perfil() fica nulo).

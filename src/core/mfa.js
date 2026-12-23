@@ -109,6 +109,19 @@ export async function senhaLiberada(){
   });
 }
 
+/* ---------- sugestão depois do login: quem ainda não tem autenticador é convidado a cadastrar ---------- */
+// Aparece a cada login com senha (não ao recarregar a página). "Pular" mostra o que fica bloqueado sem o autenticador.
+export async function sugerirAutenticador(){
+  let ativo; try { ativo = (await fatores()).some(x => x.status === 'verified'); } catch(e){ return; }
+  if (ativo || $('#mdl')) return;   // não cobre outra janela já aberta (ex.: pendência de justificativa)
+  const ok = await confirmBox({title:'Ative a verificação em duas etapas', icon:'shield', ok:'Configurar agora', no:'Pular',
+    text:'Proteja sua conta com um código do celular (Google Authenticator, Microsoft Authenticator ou Authy). Leva um minuto e o canivete passa a pedir o código ao entrar.'});
+  if (ok){ closeModal(); abrirSeguranca(); return; }
+  await confirmBox({title:'Sem o autenticador', icon:'alert', tone:'warn', ok:'Configurar agora', no:'Entendi',
+    text:'Sem a verificação em duas etapas, <b>não será possível validar as credenciais de acesso das licenças do Office</b>: você não conseguirá ver nem copiar as senhas das contas.<br><br>Você pode ativar depois pelo ícone do escudo no menu.'})
+    .then(b => { closeModal(); if (b) abrirSeguranca(); });
+}
+
 /* ---------- tela "Segurança da conta": cadastrar, listar e remover autenticadores ---------- */
 let aoMudar = avisarNivel;
 export async function abrirSeguranca(onChange){
