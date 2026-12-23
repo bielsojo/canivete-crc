@@ -9,6 +9,7 @@ import { $, ic, esc, toast, busy, errMsg, modal, closeModal } from './ui.js';
 const P = {list:[], hooks:{}};
 export const pendHooks = h => Object.assign(P.hooks, h);
 export const temPendencia = () => P.list.length > 0;
+export const listaPendencias = () => P.list.slice();
 export function marcarPendencia(id, email){ if (!P.list.some(x => x.conta_id === id)) P.list.push({conta_id:id, email}); }
 export function limparPendencia(ids){ P.list = P.list.filter(x => !ids.includes(x.conta_id)); }
 export function zerarPendencias(){ P.list = []; }

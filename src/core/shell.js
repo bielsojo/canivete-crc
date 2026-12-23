@@ -159,7 +159,7 @@ function renderShell(){
   $('#root').innerHTML = `
   <div class="app ${sideCollapsed() ? 'collapsed' : ''}" id="app">
     <aside class="side" id="side">
-      <div class="brand-logo">${logos('')}<span class="mark" title="Canivete CRC">CC</span><span class="app-name">${ic('tool','sm')} Canivete CRC</span></div>
+      <div class="brand-logo">${logos('')}<span class="mark" title="Canivete CRC">LC</span><span class="app-name">${ic('tool','sm')} Canivete CRC</span></div>
       <nav id="nav"></nav>
       <div class="me">
         <div class="me-id">
@@ -177,7 +177,7 @@ function renderShell(){
       <header class="top">
         <button class="ibtn menu" id="menuBtn" aria-label="Menu">${ic('menu')}</button>
         <button class="ibtn hide-sm" id="collapseBtn" title="Recolher menu" style="margin-left:-8px">${ic('side')}</button>
-        <div style="min-width:0"><div class="crumb trunc" id="crumb"></div><h1 id="ttl" class="trunc"></h1></div>
+        <span class="tag-code" id="tagc"></span><div style="min-width:0"><div class="crumb trunc" id="crumb"></div><h1 id="ttl" class="trunc"></h1></div>
         <div class="grow"></div>
         <button class="kbtn" id="kBtn">${ic('search','sm')}<span>Buscar ferramenta, conta, máquina…</span><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></button>
         <div class="top-extra" id="topx"></div>
@@ -214,7 +214,7 @@ function renderNav(){
   NAV.filter(it => podeVer(APP.me, it)).forEach(it => {
     if (it.group !== g){ g = it.group; html += g ? `<div class="nav-group">${g}</div><div class="nav-sep"></div>` : ''; }
     const b = APP.badges[it.path];
-    html += `<a class="nav ${APP.nav && APP.nav.path === it.path ? 'on' : ''}" href="#/${it.path}" title="${esc(it.title)}">${ic(it.icon)}<span>${it.title}</span>${b ? `<span class="badge b-warn">${b}</span>` : ''}</a>`;
+    html += `<a class="nav ${APP.nav && APP.nav.path === it.path ? 'on' : ''}" href="#/${it.path}" title="${esc(it.title)}">${ic(it.icon)}<span>${it.title}</span>${b ? `<span class="badge b-warn">${b}</span>` : ''}${it.code ? `<span class="code">${it.code}</span>` : ''}</a>`;
   });
   n.innerHTML = html;
 }
@@ -236,6 +236,7 @@ async function route(force){
   renderNav();
   $('#ttl').textContent = nav.title;
   $('#crumb').textContent = nav.group || 'Canivete CRC';
+  $('#tagc').textContent = nav.code || '';
   document.title = `${nav.title} · Canivete CRC`;
   const view = $('#view');
   view.classList.toggle('full', !!nav.full);

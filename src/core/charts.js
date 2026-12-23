@@ -6,14 +6,14 @@ export const series = () => ['--c1','--c2','--c3','--c4','--c5','--c6','--c7','-
 
 function applyDefaults(){
   Chart.defaults.color = cssVar('--muted');
-  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  Chart.defaults.font.family = "Archivo, system-ui, sans-serif";
   Chart.defaults.font.size = 11.5;
   Chart.defaults.borderColor = cssVar('--grid');
   const l = Chart.defaults.plugins.legend.labels;
-  l.boxWidth = 10; l.boxHeight = 10; l.padding = 12; l.usePointStyle = true; l.pointStyle = 'rectRounded';
+  l.boxWidth = 10; l.boxHeight = 10; l.padding = 12; l.usePointStyle = true; l.pointStyle = 'rect';
   const t = Chart.defaults.plugins.tooltip;
   t.backgroundColor = cssVar('--text'); t.titleColor = cssVar('--bg'); t.bodyColor = cssVar('--bg');
-  t.padding = 10; t.cornerRadius = 8; t.displayColors = true; t.boxPadding = 4;
+  t.padding = 10; t.cornerRadius = 2; t.displayColors = true; t.boxPadding = 4;
 }
 
 // onPick(index) é chamado ao clicar num segmento/barra.
