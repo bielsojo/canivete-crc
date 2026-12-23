@@ -42,7 +42,8 @@ async function vUsuarios(){
     <td class="hide-sm small">${u.ultimo_acesso ? relTime(u.ultimo_acesso) : '<span class="muted">nunca entrou</span>'}</td>
     ${adm ? `<td class="right nowrap">${u.perfil === 'admin' || !u.acessos ? '' : `<button class="btn sm" onclick="USR.editAreas('${u.id}')">${ic('shield','sm')} Áreas</button> `}<button class="btn sm" onclick="USR.renameUser('${u.id}')">${ic('edit','sm')} Nome</button>
       <button class="btn sm" onclick="USR.resetUserPw('${u.id}')">${ic('key','sm')} Senha</button>
-      ${self ? '' : `<button class="btn sm" style="${u.ativo?'color:var(--bad)':''}" onclick="USR.setAtivo('${u.id}',${!u.ativo})">${u.ativo ? 'Bloquear' : 'Reativar'}</button>`}</td>` : ''}</tr>`; }).join('')}
+      ${self ? '' : `<button class="btn sm" style="${u.ativo?'color:var(--bad)':''}" onclick="USR.setAtivo('${u.id}',${!u.ativo})">${u.ativo ? 'Bloquear' : 'Reativar'}</button>
+      <button class="btn sm" style="color:var(--bad)" title="Excluir usuário" onclick="USR.delUser('${u.id}')">${ic('trash','sm')}</button>`}</td>` : ''}</tr>`; }).join('')}
   </tbody></table></div></div>
   ${U.users.length && !U.users[0].acessos ? `<div class="alert warn" style="margin-top:12px">${ic('alert')}<span>Para liberar áreas por usuário, rode o <b>08_acessos.sql</b> no SQL Editor do Supabase. Até lá, todos continuam vendo tudo.</span></div>` : ''}
   <div class="card" style="margin-top:16px;max-width:720px"><div class="card-h"><h3>O que cada perfil pode fazer</h3></div><div class="card-b">
@@ -157,6 +158,18 @@ async function setAtivo(id, ativo){
   const {error} = await sb.from('perfis').update({ativo}).eq('id', id);
   error ? toast(errMsg(error), 'err') : toast(ativo ? 'Usuário reativado' : 'Usuário bloqueado'); vUsuarios();
 }
+// Exclusão definitiva: apaga o login e o perfil. O histórico do que a pessoa fez continua (com o nome dela).
+async function delUser(id){
+  const u = (U.users || []).find(x => x.id === id); if (!u) return;
+  const b = await confirmBox({title:'Excluir usuário?', tone:'bad', icon:'trash', ok:'Excluir definitivamente',
+    text:`<b>${esc(u.nome)}</b>${u.email ? ` (${esc(u.email)})` : ''} perde o acesso e o cadastro é apagado. <b>Não dá para desfazer.</b><br><br>O histórico das ações dessa pessoa continua guardado. Se for só temporário, prefira <b>Bloquear</b>.`});
+  if (!b) return;
+  await busy(b, async () => {
+    try { await callUsuarios({acao:'excluir', id}); }
+    catch(e){ toast(errMsg(e), 'err'); return; }
+    closeModal(); toast('Usuário excluído'); vUsuarios();
+  });
+}
 function renameUser(id){
   const u = (U.users || []).find(x => x.id === id); if (!u) return;
   const m = modal({title:'Nome do usuário', icon:'user', body:`<div class="field"><label>Nome exibido</label><input class="input" id="un" value="${esc(u.nome)}"></div>`,
@@ -171,7 +184,7 @@ function renameUser(id){
   setTimeout(() => { const i = $('#un'); i.focus(); i.select(); }, 50);
 }
 
-Object.assign(USR, {accessText, editAreas, genPw, newUserForm, pwField, renameUser, resetUserPw, setAtivo, setPerfil, showAccess, vUsuarios, $, closeModal});
+Object.assign(USR, {accessText, delUser, editAreas, genPw, newUserForm, pwField, renameUser, resetUserPw, setAtivo, setPerfil, showAccess, vUsuarios, $, closeModal});
 
 export default {
   mount(el, c){ ctx = c; U.mounted = true; return vUsuarios(); },
